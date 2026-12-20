@@ -22,7 +22,9 @@ test('公開サイトにGit情報がない', () => {
 });
 test('実データが組み込まれている', () => {
   assert.ok(data.meta.totalRecords >= 10000, `件数が少なすぎます: ${data.meta.totalRecords}`);
-  assert.ok(data.annual.length >= 20);
+  assert.ok(data.annual.length >= 40);
+  assert.ok(data.annual.some((ind) => ind.code === '1001010201000010010'), '航空輸送人員がない');
+  assert.ok(data.annual.some((ind) => ind.code === '0701020301000210140'), '生活関連サービス業・娯楽業の従業者数がない');
   assert.ok(data.monthly.length >= 2);
   assert.equal(data.regions.length, 48);
   assert.match(data.meta.license, /PDL1\.0/);
