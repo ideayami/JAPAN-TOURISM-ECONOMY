@@ -28,3 +28,10 @@ body { margin:0; font-family: system-ui, -apple-system, "Hiragino Kaku Gothic Pr
 .doc-edit { line-height:1.7; margin-top:8px; }
 .inline-input { width:auto; }
 .row .input:not(.inline-input) { flex:1 1 220px; width:auto; }
+.table-scroll { overflow-x:auto; margin:12px 0 20px; border:1px solid var(--border); border-radius:var(--radius); background:#fff; }
+.data-table { border-collapse:collapse; width:100%; min-width:560px; font-size:.95rem; }
+.data-table th, .data-table td { padding:8px 12px; border-bottom:1px solid var(--border); text-align:left; white-space:nowrap; }
+.data-table th { background:#eef2f7; }
+.data-table td:nth-child(3) { text-align:right; font-variant-numeric:tabular-nums; }
+.data-table .national-row { background:#fffbeb; font-weight:700; }
+h2 { margin-top:28px; }
