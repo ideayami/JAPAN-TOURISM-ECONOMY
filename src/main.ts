@@ -7,8 +7,8 @@ const PREFECTURES = ['北海道','青森県','岩手県','宮城県','秋田県'
 
 const SOURCES = [
   { name: '統計ダッシュボード（e-Stat）', url: 'https://dashboard.e-stat.go.jp/', note: '観光分野の全指標と宿泊・飲食サービス業の産業指標をAPIで取得し、このサイトに組み込み済み', status: '組み込み済み（公共データ利用規約PDL1.0、出典表示）' },
-  { name: '観光庁', url: 'https://www.mlit.go.jp/kankocho/', note: '旅行・観光消費動向調査、インバウンド消費動向調査、宿泊旅行統計調査', status: '観光消費額は未取得（公式ページへのリンクのみ。利用条件と集計表形式を確認後に段階実装）' },
-  { name: '日本政府観光局（JNTO）', url: 'https://www.jnto.go.jp/', note: '訪日外国人統計（訪日外客数）', status: '未取得（公式ページへのリンクのみ。利用条件確認後に段階実装）' },
+  { name: '観光庁', url: 'https://www.mlit.go.jp/kankocho/', note: '旅行・観光消費動向調査、インバウンド消費動向調査、宿泊旅行統計調査', status: '公式情報で確認済み（2025年確報・速報の主要値をトップと各分析ページに掲載。確認日2026-12-20）' },
+  { name: '日本政府観光局（JNTO）', url: 'https://www.jnto.go.jp/', note: '訪日外国人統計（訪日外客数）', status: '公式情報で確認済み（2025年訪日外国人旅行者数を掲載。確認日2026-12-20）' },
   { name: 'e-Stat', url: 'https://www.e-stat.go.jp/', note: '人口・産業・雇用統計', status: '統計ダッシュボード経由で組み込み済み' },
   { name: '総務省統計局', url: 'https://www.stat.go.jp/', note: '地域経済・事業所統計', status: '統計ダッシュボード経由で組み込み済み（経済センサス等）' },
 ];
@@ -117,7 +117,7 @@ if (!rootElement) throw new Error('#page-root が見つかりません');
 const root: HTMLElement = rootElement;
 
 function notice(): HTMLElement {
-  return el('p', 'lead', '出典のない数値を生成しません。実測値・推計値・予測値を区別し、データがない場合は未取得と表示します。経済波及効果は根拠がある場合に限って推計します（現在は未掲載）。');
+  return el('p', 'lead', '出典のない数値を生成しません。実測値・推計値・予測値を区別し、データがない場合は未取得と表示します。経済波及効果は観光庁が公式ページで算出結果を公表していることを確認済みです（数値は画像形式のため未転記）。');
 }
 
 function sourceBox(data: Dataset, ind: Indicator): HTMLElement {
@@ -148,6 +148,31 @@ function loadBookmarks(): Bookmark[] {
     const parsed = JSON.parse(localStorage.getItem('japan-tourism-economy:bookmarks') ?? '[]') as Bookmark[];
     return Array.isArray(parsed) ? parsed : [];
   } catch { return []; }
+}
+
+
+const OFFICIAL_CARDS = [
+  { title: '日本人国内旅行消費額（2025年・確報）', body: '26兆7,845億円（2019年比22.1%増、前年比6.5%増）。うち宿泊旅行21兆7,211億円、日帰り旅行5兆634億円。', source: '観光庁「旅行・観光消費動向調査 2025年年間値（確報）」（2026年4月30日更新）', url: 'https://www.mlit.go.jp/kankocho/topics02_00028.html' },
+  { title: '訪日外国人旅行消費額（2025年・速報）', body: '9兆4,559億円（前年比16.4%増、暦年として過去最高）。1人当たり旅行支出（全目的）は22.9万円。消費額上位は中国・台湾・米国・韓国・香港。', source: '観光庁「インバウンド消費動向調査2025年暦年（速報）」（2026年1月21日更新）', url: 'https://www.mlit.go.jp/kankocho/news02_00071.html' },
+  { title: '訪日外国人旅行者数（2025年）', body: '4,268万人。出国日本人数は1,473万人。', source: '観光庁「訪日外国人旅行者数・出国日本人数」（出典：JNTO「訪日外客数」、2026年1月21日更新）', url: 'https://www.mlit.go.jp/kankocho/tokei_hakusyo/shutsunyukokushasu.html' },
+  { title: '経済波及効果', body: '観光庁が日本人・訪日外国人の旅行消費による経済波及効果を算出して公式ページで公表しています。数値は画像形式で公表されているため、本サイトへの転記は未確認として残し、公式ページで確認してください。', source: '観光庁「経済波及効果」（2026年9月2日更新）', url: 'https://www.mlit.go.jp/kankocho/tokei_hakusyo/keizaihakyukoka.html' },
+];
+
+function officialCards(): HTMLElement {
+  const wrap = el('section', '');
+  wrap.append(el('h2', '', '公式情報で確認した観光経済の主要値'));
+  const grid = el('div', 'card-grid');
+  for (const c of OFFICIAL_CARDS) {
+    const card = el('article', 'card');
+    const link = el('a', 'button secondary', '公式ページを開く');
+    link.href = c.url; link.target = '_blank'; link.rel = 'noopener noreferrer';
+    card.append(el('h3', '', c.title), el('p', '', c.body),
+      el('p', 'meta', `出典：${c.source}`),
+      el('p', 'meta', '確認日：2026-12-20／確認状態：公式情報で確認'), link);
+    grid.append(card);
+  }
+  wrap.append(grid);
+  return wrap;
 }
 
 function sourceCards(): HTMLElement {
@@ -372,7 +397,7 @@ function renderHome(): void {
   const grid = el('div', 'card-grid');
   const cards: Array<[string, string, string]> = [
     ['実データ', '宿泊・観光産業の公表統計を検索・絞り込み', '#/data'],
-    ['観光消費分析', '宿泊・飲食サービス業の売上・付加価値（旅行消費額は未取得）', '#/consumption'],
+    ['観光消費分析', '日本人国内旅行消費額26兆7,845億円（2025年確報）ほか公式確認値', '#/consumption'],
     ['宿泊需要分析', '延べ宿泊者数・客室稼働率の実データ', '#/lodging'],
     ['観光産業分析', '事業所数・従業者数・売上金額・県内総生産額', '#/industries'],
     ['インバウンド分析', '外国人延べ宿泊者数（国籍別含む）の実データ', '#/inbound'],
@@ -390,7 +415,7 @@ function renderHome(): void {
     card.append(el('h3', '', title), el('p', '', text), link);
     grid.append(card);
   }
-  page.append(grid);
+  page.append(officialCards(), grid);
   root.replaceChildren(page);
 }
 
@@ -517,8 +542,8 @@ function renderAi(): void {
 function renderSources(): void {
   const page = el('section', '');
   page.append(el('h1', '', 'データソース・更新状況'), notice(),
-    el('p', '', '統計ダッシュボード（e-Stat）の観光分野の全指標と、宿泊業・飲食サービス業の産業指標を、公共データ利用規約（第1.0版）PDL1.0に基づき出典を表示して組み込んでいます。観光庁の旅行消費額やJNTOの訪日外客数は、利用条件と集計表形式の確認が済むまで未取得とし、公式リンクのみ掲載します。無断スクレイピングはしません。'),
-    sourceCards());
+    el('p', '', '統計ダッシュボード（e-Stat）の観光分野の全指標と、宿泊業・飲食サービス業の産業指標を、公共データ利用規約（第1.0版）PDL1.0に基づき出典を表示して組み込んでいます。観光庁の旅行消費額とJNTOの訪日外客数は公式ページで確認した主要値を出典付きで掲載しています。無断スクレイピングはしません。'),
+    officialCards(), sourceCards());
   root.replaceChildren(page);
 }
 
@@ -527,7 +552,7 @@ function renderAbout(): void {
   page.append(el('h1', '', '運用方針'),
     el('p', 'lead', '開発・運用は完全無料です。有料API・従量課金・自動アップグレード・自動チャージは禁止し、無料枠を超えた場合は処理を停止します。'),
     el('p', '', '企業の非公開売上や宿泊施設の非公開予約情報を収集しません。'),
-    el('p', '', '需要予測は保証値ではなく推計として扱い、経済波及効果は計算モデルと前提条件を公開できる場合に限ります（現在は未掲載）。'),
+    el('p', '', '需要予測は保証値ではなく推計として扱い、経済波及効果は観光庁公式ページ（2026年9月2日更新）で日本人・訪日外国人の旅行消費による波及効果を算出・公表していることを確認済みです。数値が画像形式のため本サイトへは未転記で、公式ページへのリンクをデータソースに掲載します。'),
     el('p', '', '組み込み済みデータは公表統計値です。宿泊旅行統計調査の数値は回収票に基づく推計を含み、速報・暫定の期間は「暫定」と表示します。前期比は公表値から算出した参考値として区別します。'));
   root.replaceChildren(page);
 }
@@ -540,7 +565,7 @@ function route(): void {
       { dataset: 'annual', code: '1003010201000010000' });
   } else if (hash.startsWith('#/consumption')) {
     renderExplorer('観光消費分析',
-      '旅行者1人当たり消費額や費目別構成（観光庁「旅行・観光消費動向調査」「インバウンド消費動向調査」）は未取得です。ここでは関連する実データとして、宿泊業・飲食サービス業の売上高・売上金額・純付加価値額・県内総生産額を表示します。',
+      '公式確認値：2025年日本人国内旅行消費額26兆7,845億円（前年比6.5%増、宿泊21兆7,211億円・日帰り5兆634億円、観光庁「旅行・観光消費動向調査2025年年間値（確報）」2026年4月30日更新、確認日2026-12-20、確認状態：公式情報で確認）。以下は関連する実データとして、宿泊業・飲食サービス業の売上高・売上金額・純付加価値額・県内総生産額を表示します。',
       { dataset: 'annual', group: '観光産業（宿泊・飲食）', code: '0701040201000210130' });
   } else if (hash.startsWith('#/lodging')) {
     renderExplorer('宿泊需要分析',
@@ -552,7 +577,7 @@ function route(): void {
       { dataset: 'annual', group: '観光産業（宿泊・飲食）', code: '0701020301000210130' });
   } else if (hash.startsWith('#/inbound')) {
     renderExplorer('インバウンド経済分析',
-      '外国人延べ宿泊者数（総数・韓国・中国・台湾・米国別）の公表統計です。訪日外客数（JNTO）と訪日外国人旅行消費額（観光庁）は未取得で、公式リンクはデータソースページにあります。',
+      '公式確認値：2025年訪日外国人旅行者数4,268万人（出典：JNTO「訪日外客数」、観光庁ページ2026年1月21日更新）、2025年訪日外国人旅行消費額9兆4,559億円（速報、前年比16.4%増、1人当たり旅行支出22.9万円、観光庁「インバウンド消費動向調査」2026年1月21日更新）。確認日2026-12-20、確認状態：公式情報で確認。以下は外国人延べ宿泊者数（総数・韓国・中国・台湾・米国別）の公表統計です。',
       { dataset: 'monthly', code: '1003010201000110000' });
   } else if (hash.startsWith('#/rankings')) {
     renderExplorer('観光経済ランキング',
