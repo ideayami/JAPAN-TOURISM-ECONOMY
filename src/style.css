@@ -1,0 +1,30 @@
+:root { --text:#17202a; --muted:#5b6b7a; --primary:#1d4ed8; --border:#d7dee6; --bg:#f6f8fb; --radius:12px; }
+* { box-sizing: border-box; }
+body { margin:0; font-family: system-ui, -apple-system, "Hiragino Kaku Gothic ProN", sans-serif; color:var(--text); background:var(--bg); }
+.site-header { background:#fff; border-bottom:1px solid var(--border); }
+.site-header-inner { max-width:1100px; margin:0 auto; padding:14px 20px; display:flex; flex-wrap:wrap; gap:10px 28px; align-items:center; }
+.site-logo { font-weight:800; color:var(--primary); text-decoration:none; letter-spacing:.04em; }
+.site-nav { display:flex; flex-wrap:wrap; gap:8px 18px; }
+.site-nav a { color:var(--text); text-decoration:none; font-size:.95rem; }
+.site-main { max-width:1100px; margin:0 auto; padding:28px 20px 48px; }
+.site-footer { border-top:1px solid var(--border); background:#fff; padding:20px; text-align:center; color:var(--muted); font-size:.9rem; }
+.lead { color:var(--muted); line-height:1.7; }
+.card-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr)); gap:16px; margin:16px 0 28px; }
+.card { background:#fff; border:1px solid var(--border); border-radius:var(--radius); padding:18px; }
+.stat-card { text-align:center; }
+.stat-value { font-size:2rem; font-weight:800; color:var(--primary); margin:0; }
+.stat-label { color:var(--muted); margin:4px 0 0; }
+.meta { color:var(--muted); font-size:.9rem; }
+.chip { display:inline-block; margin-top:8px; padding:6px 14px; border:1px solid var(--primary); border-radius:999px; color:var(--primary); text-decoration:none; font-size:.9rem; }
+.form { display:grid; gap:16px; max-width:640px; }
+.field { display:grid; gap:6px; color:var(--muted); }
+.input { width:100%; padding:10px 12px; border:1px solid var(--border); border-radius:8px; font:inherit; background:#fff; }
+.button { padding:12px 20px; border:0; border-radius:8px; background:var(--primary); color:#fff; font:inherit; font-weight:700; cursor:pointer; }
+.doc-body { white-space:pre-wrap; font:inherit; line-height:1.7; margin:8px 0 0; }
+.notice { border-left:4px solid #d97706; background:#fffbeb; line-height:1.7; margin:16px 0; }
+.row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:12px; }
+.task-row { justify-content:space-between; border-bottom:1px solid var(--border); padding:8px 0; margin-top:0; }
+.button.secondary { padding:8px 16px; font-size:.92rem; }
+.doc-edit { line-height:1.7; margin-top:8px; }
+.inline-input { width:auto; }
+.row .input:not(.inline-input) { flex:1 1 220px; width:auto; }
