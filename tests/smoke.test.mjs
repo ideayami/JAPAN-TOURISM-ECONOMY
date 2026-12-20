@@ -2,6 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
+const index = JSON.parse(readFileSync(new URL('../public/data/index.json', import.meta.url), 'utf8'));
+const loadParts = (names) => names.flatMap((name) =>
+  JSON.parse(readFileSync(new URL(`../public/data/${name}`, import.meta.url), 'utf8')).indicators);
+const data = { meta: index.meta, regions: index.regions,
+  annual: loadParts(index.files.annual), monthly: loadParts(index.files.monthly) };
+
 test('未確認と未取得の表示がある', () => {
   assert.match(main, /未確認/);
   assert.match(main, /未取得/);
@@ -9,7 +15,27 @@ test('未確認と未取得の表示がある', () => {
 test('公的情報源リンクがある', () => {
   assert.match(main, /kankocho/);
   assert.match(main, /jnto\.go\.jp/);
+  assert.match(main, /dashboard\.e-stat\.go\.jp/);
 });
 test('公開サイトにGit情報がない', () => {
   assert.doesNotMatch(main, /github/i);
+});
+test('実データが組み込まれている', () => {
+  assert.ok(data.meta.totalRecords >= 10000, `件数が少なすぎます: ${data.meta.totalRecords}`);
+  assert.ok(data.annual.length >= 20);
+  assert.ok(data.monthly.length >= 2);
+  assert.equal(data.regions.length, 48);
+  assert.match(data.meta.license, /PDL1\.0/);
+  assert.match(data.meta.source, /統計ダッシュボード/);
+  const total = data.annual.find((ind) => ind.code === '1003010201000010000');
+  assert.ok(total, '延べ宿泊者数（総数）がない');
+  const national = total.series['0'].filter((v) => v !== null);
+  assert.ok(national.length >= 15);
+  assert.ok(national[national.length - 1] > 100000000);
+});
+test('出典・取得日・利用条件の表示がある', () => {
+  assert.match(main, /出典/);
+  assert.match(main, /取得日/);
+  assert.match(main, /利用条件/);
+  assert.match(main, /暫定/);
 });
