@@ -41,3 +41,10 @@ test('出典・取得日・利用条件の表示がある', () => {
   assert.match(main, /利用条件/);
   assert.match(main, /暫定/);
 });
+test('指数・マップ・需要見通しページがある', () => {
+  assert.match(main, /観光経済力指数/);
+  assert.match(main, /全国観光経済マップ/);
+  assert.match(main, /単純推計/);
+  assert.match(main, /公式指標ではなく/);
+  assert.match(main, /分析不能/);
+});

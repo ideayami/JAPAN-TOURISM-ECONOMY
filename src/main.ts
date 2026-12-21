@@ -97,6 +97,9 @@ app.innerHTML = `
         <a href="#/industries">観光産業</a>
         <a href="#/inbound">インバウンド</a>
         <a href="#/rankings">ランキング</a>
+        <a href="#/index">観光経済力指数</a>
+        <a href="#/map">全国マップ</a>
+        <a href="#/forecast">需要見通し</a>
         <a href="#/regions">地域別</a>
         <a href="#/bookmarks">ブックマーク</a>
         <a href="#/ai">AI観光経済相談</a>
@@ -405,6 +408,9 @@ function renderHome(): void {
     ['インバウンド分析', '外国人延べ宿泊者数（国籍別含む）の実データ', '#/inbound'],
     ['観光経済ランキング', '都道府県ランキング表', '#/rankings'],
     ['地域別観光経済情報', '47都道府県の最新値カード', '#/regions'],
+    ['観光経済力指数', '宿泊需要・外国人宿泊・客室稼働率・客室数から算出した参考指数（公式指標ではありません）', '#/index'],
+    ['全国観光経済マップ', '都道府県タイルマップで指標の分布を見る', '#/map'],
+    ['需要見通し（参考推計）', '月次宿泊需要の前年同月比・季節性と単純推計（保証値ではありません）', '#/forecast'],
     ['ブックマーク', '地域・指標を保存（このブラウザ内）', '#/bookmarks'],
     ['AI観光経済相談', '分析の確認項目の整理補助', '#/ai'],
     ['データソース', '公的情報源と利用条件', '#/sources'],
@@ -559,6 +565,271 @@ function renderAbout(): void {
   root.replaceChildren(page);
 }
 
+// ---- 観光経済力指数・全国マップ・需要見通し（2026-12-20追加） ----
+// いずれも組み込み済みの公表統計から算出した参考値であり、公式指標・保証値ではない。
+const TILE_POS: Record<string, [number, number]> = {
+  '北海道':[13,0],'青森県':[13,1],'岩手県':[13,2],'宮城県':[13,3],'秋田県':[12,2],'山形県':[12,3],'福島県':[13,4],
+  '茨城県':[13,5],'栃木県':[12,5],'群馬県':[11,5],'埼玉県':[12,6],'千葉県':[13,6],'東京都':[12,7],'神奈川県':[12,8],
+  '新潟県':[11,4],'富山県':[10,4],'石川県':[9,4],'福井県':[9,5],'山梨県':[11,6],'長野県':[10,5],'岐阜県':[10,6],
+  '静岡県':[11,7],'愛知県':[10,7],'三重県':[10,8],'滋賀県':[9,6],'京都府':[8,6],'大阪府':[8,7],'兵庫県':[7,6],
+  '奈良県':[9,7],'和歌山県':[8,8],'鳥取県':[6,6],'島根県':[5,6],'岡山県':[6,7],'広島県':[5,7],'山口県':[4,7],
+  '徳島県':[7,9],'香川県':[7,8],'愛媛県':[6,8],'高知県':[6,9],'福岡県':[3,7],'佐賀県':[2,7],'長崎県':[2,8],
+  '熊本県':[3,8],'大分県':[4,8],'宮崎県':[4,9],'鹿児島県':[3,9],'沖縄県':[2,10],
+};
+
+function valueAt(ind: Indicator, regionIdx: number, time: string): number | null {
+  const i = ind.times.indexOf(time);
+  if (i < 0) return null;
+  return ind.series[String(regionIdx)]?.[i] ?? null;
+}
+
+const INDEX_COMPONENTS: Array<{ code: string; label: string; log: boolean }> = [
+  { code: '1003010201000010000', label: '延べ宿泊者数（総数）', log: true },
+  { code: '1003010201000110000', label: '延べ宿泊者数（外国人）', log: true },
+  { code: '1003010103000020020', label: '客室稼働率', log: false },
+  { code: '1003010102000010010', label: '旅館営業施設客室数', log: true },
+];
+
+function renderIndex(): void {
+  const page = el('section', '');
+  page.append(el('h1', '', '観光経済力指数（参考算出）'), notice(),
+    el('p', '', '公表統計4指標（延べ宿泊者数・総数／同・外国人／客室稼働率／旅館営業施設客室数）を同じ年でそろえ、各指標を都道府県の最小値=0・最大値=100として換算し（人数・客室数は大都市への集中を和らげるため対数換算）、単純平均した参考指数です。公式指標ではなく、観光消費額や地域に残る利益を表すものではありません。構成指標が欠ける都道府県は分析不能として除外します。'));
+  const status = el('p', 'meta', '実データを読み込んでいます…');
+  page.append(status);
+  root.replaceChildren(page);
+  loadData().then((data) => {
+    status.remove();
+    const inds = INDEX_COMPONENTS.map((c) => data.annual.find((ind) => ind.code === c.code));
+    if (inds.some((ind) => !ind)) { page.append(el('p', '', '構成指標が未取得のため分析不能です。')); return; }
+    const list = inds as Indicator[];
+    const years = (list[0] as Indicator).times.filter((t) => list.every((ind) => ind.times.includes(t))).reverse();
+    const yearSelect = el('select', 'input inline-input');
+    yearSelect.setAttribute('aria-label', '指数の対象年');
+    for (const y of years) { const o = el('option', '', y); o.value = y; yearSelect.append(o); }
+    const controls = el('div', 'card'); const row = el('div', 'row');
+    row.append(el('label', '', '対象年：'), yearSelect); controls.append(row);
+    const wrap = el('div', '');
+    page.append(controls, wrap);
+    const draw = () => {
+      wrap.replaceChildren();
+      const year = yearSelect.value;
+      const ranges = list.map((ind, ci) => {
+        const vals = PREFECTURES.map((_, i) => valueAt(ind, i + 1, year)).filter((v): v is number => v !== null && v > 0)
+          .map((v) => INDEX_COMPONENTS[ci]?.log ? Math.log10(v) : v);
+        return vals.length ? { min: Math.min(...vals), max: Math.max(...vals) } : null;
+      });
+      const rows = PREFECTURES.map((pref, i) => {
+        const scores: Array<number | null> = list.map((ind, ci) => {
+          const v = valueAt(ind, i + 1, year); const range = ranges[ci];
+          if (v === null || v <= 0 || !range || range.max <= range.min) return null;
+          const x = INDEX_COMPONENTS[ci]?.log ? Math.log10(v) : v;
+          return ((x - range.min) / (range.max - range.min)) * 100;
+        });
+        const index = scores.every((x) => x !== null)
+          ? scores.reduce((a, b) => a + (b as number), 0) / scores.length : null;
+        return { pref, scores, index };
+      }).sort((a, b) => (b.index ?? -Infinity) - (a.index ?? -Infinity));
+      wrap.append(el('h2', '', `指数ランキング（${year}・算出値）`));
+      const table = el('table', 'data-table');
+      const head = el('tr', '');
+      for (const label of ['順位', '都道府県', '指数（算出）', ...INDEX_COMPONENTS.map((c) => `${c.label}スコア`)]) head.append(el('th', '', label));
+      table.append(head);
+      rows.forEach((r, rank) => {
+        const tr = el('tr', '');
+        tr.append(el('td', '', r.index === null ? '—' : String(rank + 1)), el('td', '', r.pref),
+          el('td', '', r.index === null ? '分析不能' : r.index.toFixed(1)));
+        for (const sc of r.scores) tr.append(el('td', '', sc === null ? '未取得' : sc.toFixed(1)));
+        table.append(tr);
+      });
+      const scroll = el('div', 'table-scroll'); scroll.append(table);
+      wrap.append(scroll, el('p', 'meta', `算出方法：各構成指標を最小値=0・最大値=100に換算（人数・客室数は対数換算）し単純平均。重み付けは行っていません。出典：統計ダッシュボード（原統計は各指標の出典欄参照）／取得日：${data.meta.fetchedAt}／区分：公表値からの算出（推計・参考）`));
+      for (const ind of list) wrap.append(sourceBox(data, ind));
+    };
+    yearSelect.addEventListener('change', draw);
+    draw();
+  }).catch(() => { status.textContent = '実データの読み込みに失敗しました（未取得）。'; });
+}
+
+function renderMap(): void {
+  const page = el('section', '');
+  page.append(el('h1', '', '全国観光経済マップ（タイルマップ）'), notice(),
+    el('p', '', '47都道府県を同じ大きさのタイルで並べた概略図です。面積・距離・正確な位置関係は表しません。色の濃さは選択した指標の値（対数換算で正規化）を表し、タイルを選ぶと値と順位を表示します。'));
+  const status = el('p', 'meta', '実データを読み込んでいます…');
+  page.append(status);
+  root.replaceChildren(page);
+  loadData().then((data) => {
+    status.remove();
+    const annual = data.annual;
+    const indSelect = el('select', 'input');
+    indSelect.setAttribute('aria-label', 'マップの指標');
+    for (const ind of annual) { const o = el('option', '', `${ind.name}（${ind.unit}）`); o.value = ind.code; indSelect.append(o); }
+    indSelect.value = '1003010201000010000';
+    const yearSelect = el('select', 'input inline-input');
+    yearSelect.setAttribute('aria-label', 'マップの対象期間');
+    const controls = el('div', 'card');
+    const row1 = el('div', 'row'); row1.append(indSelect);
+    const row2 = el('div', 'row'); row2.append(el('label', '', '対象期間：'), yearSelect);
+    controls.append(row1, row2);
+    const detail = el('p', 'meta', 'タイルを選ぶと詳細を表示します。');
+    const map = el('div', 'tile-map');
+    map.setAttribute('role', 'group'); map.setAttribute('aria-label', '都道府県タイルマップ');
+    const sourceWrap = el('div', '');
+    page.append(controls, detail, map, sourceWrap);
+    const current = (): Indicator => annual.find((ind) => ind.code === indSelect.value) ?? (annual[0] as Indicator);
+    const rebuildYears = () => {
+      const ind = current();
+      yearSelect.replaceChildren(...[...ind.times].reverse().map((t) => { const o = el('option', '', t); o.value = t; return o; }));
+    };
+    const draw = () => {
+      const ind = current(); const time = yearSelect.value;
+      map.replaceChildren(); sourceWrap.replaceChildren();
+      const vals = PREFECTURES.map((pref, i) => ({ pref, idx: i + 1, value: valueAt(ind, i + 1, time) }));
+      const present = vals.filter((v) => v.value !== null && v.value > 0).map((v) => Math.log10(v.value as number));
+      const min = present.length ? Math.min(...present) : 0;
+      const max = present.length ? Math.max(...present) : 1;
+      const ranked = [...vals].filter((v) => v.value !== null).sort((a, b) => (b.value as number) - (a.value as number));
+      for (const v of vals) {
+        const [x, y] = TILE_POS[v.pref] ?? [0, 0];
+        const tile = el('button', 'tile', v.pref.replace(/[都道府県]$/, ''));
+        tile.type = 'button';
+        tile.style.gridColumn = String(x); tile.style.gridRow = String(y + 1);
+        if (v.value === null || v.value <= 0) {
+          tile.classList.add('tile-missing');
+          tile.title = `${v.pref}：未取得`;
+        } else {
+          const ratio = max > min ? (Math.log10(v.value) - min) / (max - min) : 0.5;
+          tile.style.background = `hsl(217 80% ${88 - ratio * 48}%)`;
+          tile.style.color = ratio > 0.55 ? '#fff' : '#17202a';
+          tile.title = `${v.pref}：${fmt(v.value)}${ind.unit}`;
+        }
+        tile.addEventListener('click', () => {
+          const rank = ranked.findIndex((r) => r.pref === v.pref);
+          detail.textContent = v.value === null
+            ? `${v.pref}（${time}）：未取得のため分析不能`
+            : `${v.pref}（${time}）：${fmt(v.value)}${ind.unit}／47都道府県中${rank + 1}位（公表値）`;
+        });
+        map.append(tile);
+      }
+      sourceWrap.append(el('p', 'meta', `指標：${ind.name}（${ind.unit}）／${time}／色は対数換算した値の相対的な大きさです。`), sourceBox(data, ind));
+    };
+    indSelect.addEventListener('change', () => { rebuildYears(); draw(); });
+    yearSelect.addEventListener('change', draw);
+    rebuildYears(); draw();
+  }).catch(() => { status.textContent = '実データの読み込みに失敗しました（未取得）。'; });
+}
+
+function renderForecast(): void {
+  const page = el('section', '');
+  page.append(el('h1', '', '宿泊需要の見通し材料（参考推計）'), notice(),
+    el('p', '', '月次の延べ宿泊者数から前年同月比と季節性を算出し、翌月分を「前年同月の公表値×直近6か月の前年同月比の平均」で単純推計します。イベント・天候・価格・政策の影響を含まないため、予測の保証値ではありません。直近月が暫定値の場合は改定で推計も変わります。'));
+  const status = el('p', 'meta', '実データを読み込んでいます…');
+  page.append(status);
+  root.replaceChildren(page);
+  loadData().then((data) => {
+    status.remove();
+    const kindSelect = el('select', 'input inline-input');
+    kindSelect.setAttribute('aria-label', '総数・外国人の区分');
+    for (const [v, label] of [['1003010201000010000', '延べ宿泊者数（総数）'], ['1003010201000110000', '延べ宿泊者数（外国人）']] as const) {
+      const o = el('option', '', label); o.value = v; kindSelect.append(o);
+    }
+    const regionSelect = el('select', 'input inline-input');
+    regionSelect.setAttribute('aria-label', '地域を選択');
+    data.regions.forEach((region, i) => { const o = el('option', '', region); o.value = String(i); regionSelect.append(o); });
+    const controls = el('div', 'card'); const row = el('div', 'row');
+    row.append(el('label', '', '区分：'), kindSelect, el('label', '', '地域：'), regionSelect);
+    controls.append(row);
+    const wrap = el('div', '');
+    page.append(controls, wrap);
+    const draw = () => {
+      wrap.replaceChildren();
+      const ind = data.monthly.find((x) => x.code === kindSelect.value);
+      const regionIdx = Number(regionSelect.value);
+      if (!ind) { wrap.append(el('p', '', '月次データが未取得のため分析不能です。')); return; }
+      const values = ind.series[String(regionIdx)] ?? [];
+      let latest = -1;
+      for (let i = values.length - 1; i >= 0; i -= 1) { if (values[i] !== null && values[i] !== undefined) { latest = i; break; } }
+      if (latest < 18) { wrap.append(el('p', '', 'データが不足しているため分析不能です。')); return; }
+      const yoy = (i: number): number | null => {
+        const cur = values[i]; const prev = values[i - 12];
+        if (cur === null || cur === undefined || prev === null || prev === undefined || prev === 0) return null;
+        return ((cur - prev) / Math.abs(prev)) * 100;
+      };
+      const recentYoy = Array.from({ length: 6 }, (_, k) => yoy(latest - k)).filter((v): v is number => v !== null);
+      const baseIdx = latest + 1 - 12;
+      const base = values[baseIdx];
+      const cards = el('div', 'card-grid');
+      const addCard = (value: string, label: string) => {
+        const card = el('article', 'card stat-card');
+        card.append(el('p', 'stat-value', value), el('p', 'stat-label', label)); cards.append(card);
+      };
+      addCard(`${fmt(values[latest])}人泊`, `最新月 ${ind.times[latest]}${isProvisional(ind, regionIdx, latest) ? '（暫定）' : ''}・${data.regions[regionIdx]}`);
+      const ly = yoy(latest);
+      addCard(ly === null ? '分析不能' : `${ly >= 0 ? '+' : ''}${ly.toFixed(1)}%`, '最新月の前年同月比（算出）');
+      if (recentYoy.length && base !== null && base !== undefined) {
+        const avg = recentYoy.reduce((a, b) => a + b, 0) / recentYoy.length;
+        const est = base * (1 + avg / 100);
+        const lo = base * (1 + Math.min(...recentYoy) / 100);
+        const hi = base * (1 + Math.max(...recentYoy) / 100);
+        addCard(`約${fmt(Math.round(est))}人泊`, `翌月の単純推計（参考・保証なし。前年同月 ${ind.times[baseIdx]} の公表値に直近6か月の前年同月比平均 ${avg >= 0 ? '+' : ''}${avg.toFixed(1)}% を適用。直近6か月の最小〜最大で約${fmt(Math.round(lo))}〜${fmt(Math.round(hi))}人泊）`);
+      } else {
+        addCard('分析不能', '翌月の単純推計（前年同月または直近の前年同月比が未取得）');
+      }
+      wrap.append(cards);
+      // 季節指数：直近5年（暫定月を除く）で月別平均÷全体平均
+      wrap.append(el('h2', '', '季節指数（算出・参考）'));
+      const monthVals: number[][] = Array.from({ length: 12 }, () => []);
+      let usedYears = new Set<string>();
+      for (let i = latest; i >= 0 && usedYears.size <= 5; i -= 1) {
+        if (isProvisional(ind, regionIdx, i)) continue;
+        const t = ind.times[i] ?? ''; const year = t.slice(0, 4); const month = Number(t.slice(5, 7));
+        if (!year || month < 1 || month > 12) continue;
+        if (!usedYears.has(year) && usedYears.size >= 5) break;
+        usedYears.add(year);
+        const v = values[i];
+        if (v !== null && v !== undefined) monthVals[month - 1]?.push(v);
+      }
+      const all = monthVals.flat();
+      if (all.length >= 24) {
+        const overall = all.reduce((a, b) => a + b, 0) / all.length;
+        const table = el('table', 'data-table');
+        const head = el('tr', '');
+        for (const label of ['月', '季節指数（全体平均=100）', '使った年数']) head.append(el('th', '', label));
+        table.append(head);
+        monthVals.forEach((vals, m) => {
+          const tr = el('tr', '');
+          const idx = vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length / overall) * 100 : null;
+          tr.append(el('td', '', `${m + 1}月`), el('td', '', idx === null ? '未取得' : idx.toFixed(1)), el('td', '', String(vals.length)));
+          table.append(tr);
+        });
+        const scroll = el('div', 'table-scroll'); scroll.append(table);
+        wrap.append(scroll, el('p', 'meta', `対象年：${[...usedYears].sort().join('、')}（暫定月を除く直近5年）。感染症流行期など特殊な年を含む場合は季節性が歪むため、単年・短期の判断には使わないでください。`));
+      } else {
+        wrap.append(el('p', '', '季節指数はデータ不足のため分析不能です。'));
+      }
+      // 直近18か月の前年同月比
+      wrap.append(el('h2', '', '直近18か月の推移（公表値と前年同月比）'));
+      const table = el('table', 'data-table');
+      const head = el('tr', '');
+      for (const label of ['期間', '値（人泊）', '前年同月比（算出）', '区分']) head.append(el('th', '', label));
+      table.append(head);
+      for (let i = latest; i > latest - 18 && i >= 0; i -= 1) {
+        const v = values[i] ?? null; const y = yoy(i);
+        const tr = el('tr', '');
+        tr.append(el('td', '', ind.times[i] ?? ''), el('td', '', fmt(v)),
+          el('td', '', y === null ? '—' : `${y >= 0 ? '+' : ''}${y.toFixed(1)}%`),
+          el('td', '', v === null ? '未取得' : (isProvisional(ind, regionIdx, i) ? '暫定' : '公表値')));
+        table.append(tr);
+      }
+      const scroll = el('div', 'table-scroll'); scroll.append(table);
+      wrap.append(scroll, sourceBox(data, ind));
+    };
+    kindSelect.addEventListener('change', draw);
+    regionSelect.addEventListener('change', draw);
+    draw();
+  }).catch(() => { status.textContent = '実データの読み込みに失敗しました（未取得）。'; });
+}
+
+
 function route(): void {
   const hash = location.hash;
   if (hash.startsWith('#/data')) {
@@ -586,6 +857,9 @@ function route(): void {
       '指標と期間を選ぶと、47都道府県のランキング表を表示します。データの年度・集計方法・地域範囲が異なる場合は、単純比較を避けてください。',
       { dataset: 'annual', code: '1003010201000010000' });
   }
+  else if (hash.startsWith('#/index')) renderIndex();
+  else if (hash.startsWith('#/map')) renderMap();
+  else if (hash.startsWith('#/forecast')) renderForecast();
   else if (hash.startsWith('#/regions')) renderRegions();
   else if (hash.startsWith('#/bookmarks')) renderBookmarks();
   else if (hash.startsWith('#/ai')) renderAi();
