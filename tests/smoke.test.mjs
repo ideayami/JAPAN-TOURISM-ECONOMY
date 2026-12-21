@@ -48,3 +48,10 @@ test('指数・マップ・需要見通しページがある', () => {
   assert.match(main, /公式指標ではなく/);
   assert.match(main, /分析不能/);
 });
+
+test('全国シェアと出典付きCSVがある', () => {
+  assert.match(main, /全国シェア（算出）/);
+  assert.match(main, /ランキングを出典付きCSVで保存/);
+  assert.match(main, /ランキングの根拠は、対象期間の公表値の降順/);
+  assert.ok(data.meta.fetchedAt >= '2026-12-21');
+});

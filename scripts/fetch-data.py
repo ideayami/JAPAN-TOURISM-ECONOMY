@@ -182,7 +182,7 @@ def main():
 
     payload = {
         "meta": {
-            "title": "観光経済関連統計（宿泊・観光産業）",
+            "title": "観光経済関連統計（宿泊・観光産業・旅客輸送）",
             "fetchedAt": date.today().isoformat(),
             "source": "統計ダッシュボード（https://dashboard.e-stat.go.jp/）",
             "sourceUrl": "https://dashboard.e-stat.go.jp/",

@@ -70,6 +70,20 @@ function changeText(current: number | null | undefined, previous: number | null 
   return `${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%`;
 }
 
+
+function downloadCsv(filename: string, rows: string[][]): void {
+  const esc = (v: string) => `"${v.replace(/"/g, '""')}"`;
+  const csv = '\uFEFF' + rows.map((r) => r.map(esc).join(',')).join('\r\n');
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = filename; a.click();
+  URL.revokeObjectURL(url);
+}
+function shareText(value: number | null | undefined, national: number | null | undefined, unit: string): string {
+  if (value === null || value === undefined || !national || unit.includes('%') || unit.includes('％')) return '—';
+  return `${((value / national) * 100).toFixed(2)}%`;
+}
+
 function isProvisional(ind: Indicator, regionIdx: number, timeIdx: number): boolean {
   return (ind.provisional[String(regionIdx)] ?? []).includes(timeIdx);
 }
@@ -295,12 +309,13 @@ function renderExplorer(title: string, lead: string, preset: ExplorerPreset): vo
       rankingWrap.append(el('h2', '', `都道府県ランキング（${period}）`));
       const table = el('table', 'data-table');
       const head = el('tr', '');
-      for (const label of ['順位', '都道府県', `値（${ind.unit}）`, '前期比（算出）', '区分']) head.append(el('th', '', label));
+      for (const label of ['順位', '都道府県', `値（${ind.unit}）`, '全国シェア（算出）', '前期比（算出）', '区分']) head.append(el('th', '', label));
       table.append(head);
       const national = ind.series['0']?.[periodIdx];
       if (national !== null && national !== undefined) {
         const tr = el('tr', 'national-row');
         tr.append(el('td', '', '参考'), el('td', '', '全国'), el('td', '', fmt(national)),
+          el('td', '', '100.00%'),
           el('td', '', changeText(national, ind.series['0']?.[periodIdx - 1])),
           el('td', '', isProvisional(ind, 0, periodIdx) ? '暫定' : '公表値'));
         table.append(tr);
@@ -314,13 +329,40 @@ function renderExplorer(title: string, lead: string, preset: ExplorerPreset): vo
           el('td', '', rowData.value === null ? '—' : String(rank + 1)),
           el('td', '', rowData.region),
           el('td', '', fmt(rowData.value)),
+          el('td', '', shareText(rowData.value, national, ind.unit)),
           el('td', '', changeText(rowData.value, ind.series[String(rowData.idx)]?.[periodIdx - 1])),
           el('td', '', rowData.value === null ? '未取得' : (isProvisional(ind, rowData.idx, periodIdx) ? '暫定' : '公表値')),
         );
         table.append(tr);
       });
       const scroll1 = el('div', 'table-scroll'); scroll1.append(table);
-      rankingWrap.append(scroll1, el('p', 'meta', '前期比は公表値からこのサイトで算出した参考値です。集計方法が変わった期間では単純比較に注意してください。'));
+      const csvBtn = el('button', 'button secondary', 'ランキングを出典付きCSVで保存');
+      csvBtn.addEventListener('click', () => {
+        const rows: string[][] = [
+          ['指標', ind.name], ['単位', ind.unit], ['対象期間', period], ['原統計', ind.stat],
+          ['出典', data.meta.source], ['取得日', data.meta.fetchedAt], ['利用条件', data.meta.license],
+          ['注記', '全国シェア・前期比は公表値から算出した参考値。率（%）の指標では全国シェアを表示しない。'],
+          [],
+          ['順位', '都道府県', `値（${ind.unit}）`, '全国シェア（算出）', '前期比（算出）', '区分'],
+        ];
+        if (national !== null && national !== undefined) {
+          rows.push(['参考', '全国', String(national), '100.00%',
+            changeText(national, ind.series['0']?.[periodIdx - 1]),
+            isProvisional(ind, 0, periodIdx) ? '暫定' : '公表値']);
+        }
+        const sorted = data.regions.slice(1).map((region, i) => ({
+          region, idx: i + 1, value: ind.series[String(i + 1)]?.[periodIdx] ?? null,
+        })).sort((a, b) => (b.value ?? -Infinity) - (a.value ?? -Infinity));
+        sorted.forEach((r, rank) => rows.push([
+          r.value === null ? '—' : String(rank + 1), r.region,
+          r.value === null ? '未取得' : String(r.value),
+          shareText(r.value, national, ind.unit),
+          changeText(r.value, ind.series[String(r.idx)]?.[periodIdx - 1]),
+          r.value === null ? '未取得' : (isProvisional(ind, r.idx, periodIdx) ? '暫定' : '公表値'),
+        ]));
+        downloadCsv(`tourism-ranking-${period}.csv`, rows);
+      });
+      rankingWrap.append(scroll1, el('p', 'meta', '全国シェアと前期比は公表値からこのサイトで算出した参考値です（率の指標では全国シェアは表示しません）。集計方法が変わった期間では単純比較に注意してください。ランキングの根拠は、対象期間の公表値の降順です。'), csvBtn);
 
       // 選択地域の時系列
       const regionName = data.regions[regionIdx] ?? '';
