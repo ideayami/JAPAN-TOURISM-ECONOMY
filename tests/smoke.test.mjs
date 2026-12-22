@@ -55,3 +55,12 @@ test('全国シェアと出典付きCSVがある', () => {
   assert.match(main, /ランキングの根拠は、対象期間の公表値の降順/);
   assert.ok(data.meta.fetchedAt >= '2026-12-21');
 });
+
+test('都道府県比較・イベント分析・関連連携がある', () => {
+  assert.match(main, /都道府県比較（公表値）/);
+  assert.match(main, /比較表を出典付きCSVで保存/);
+  assert.match(main, /イベント経済分析（前提入力型・試算）/);
+  assert.match(main, /経済波及効果（二次波及・付加価値誘発・雇用誘発）：分析不能/);
+  assert.match(main, /japan-travel-map-eny\.pages\.dev/);
+  assert.match(main, /japan-future-lab\.pages\.dev/);
+});

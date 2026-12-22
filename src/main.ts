@@ -114,6 +114,8 @@ app.innerHTML = `
         <a href="#/index">観光経済力指数</a>
         <a href="#/map">全国マップ</a>
         <a href="#/forecast">需要見通し</a>
+        <a href="#/compare">都道府県比較</a>
+        <a href="#/event">イベント経済分析</a>
         <a href="#/regions">地域別</a>
         <a href="#/bookmarks">ブックマーク</a>
         <a href="#/ai">AI観光経済相談</a>
@@ -453,6 +455,8 @@ function renderHome(): void {
     ['観光経済力指数', '宿泊需要・外国人宿泊・客室稼働率・客室数から算出した参考指数（公式指標ではありません）', '#/index'],
     ['全国観光経済マップ', '都道府県タイルマップで指標の分布を見る', '#/map'],
     ['需要見通し（参考推計）', '月次宿泊需要の前年同月比・季節性と単純推計（保証値ではありません）', '#/forecast'],
+    ['都道府県比較', '2つの都道府県を全指標で並べて比較（公表値・出典付きCSV）', '#/compare'],
+    ['イベント経済分析', '来場者数と1人当たり支出の前提を入力して直接支出を試算（波及効果は根拠なしでは分析不能）', '#/event'],
     ['ブックマーク', '地域・指標を保存（このブラウザ内）', '#/bookmarks'],
     ['AI観光経済相談', '分析の確認項目の整理補助', '#/ai'],
     ['データソース', '公的情報源と利用条件', '#/sources'],
@@ -589,11 +593,30 @@ function renderAi(): void {
   root.replaceChildren(page);
 }
 
+const RELATED = [
+  { name: 'JAPAN TRAVEL MAP', url: 'https://japan-travel-map-eny.pages.dev/', note: '日本全国の観光スポット・季節の見頃・旅行コース。観光経済の需要側（どこへ行くか）を補います。' },
+  { name: 'JAPAN FUTURE LAB', url: 'https://japan-future-lab.pages.dev/', note: '日本全国の社会問題・地域課題・統計データの可視化。人口や地域課題と観光経済を合わせて見る入口です。' },
+];
+function relatedCards(): HTMLElement {
+  const wrap = el('section', '');
+  wrap.append(el('h2', '', '関連プラットフォーム連携'));
+  const grid = el('div', 'card-grid');
+  for (const r of RELATED) {
+    const card = el('article', 'card');
+    const link = el('a', 'button secondary', '開く');
+    link.href = r.url; link.target = '_blank'; link.rel = 'noopener noreferrer';
+    card.append(el('h3', '', r.name), el('p', '', r.note), link);
+    grid.append(card);
+  }
+  wrap.append(grid);
+  return wrap;
+}
+
 function renderSources(): void {
   const page = el('section', '');
   page.append(el('h1', '', 'データソース・更新状況'), notice(),
     el('p', '', '統計ダッシュボード（e-Stat）の観光分野の全指標と、宿泊業・飲食サービス業および生活関連サービス業・娯楽業の産業指標、JR・民鉄・航空・旅客船・バス・乗用車の旅客輸送人員を、公共データ利用規約（第1.0版）PDL1.0に基づき出典を表示して組み込んでいます。観光庁の旅行消費額（2025年年間値と2026年7～9月期1次速報）とJNTOの訪日外客数は公式ページで確認した主要値を出典付きで掲載しています。JNTOの国籍・月別詳細データはデータベースの無断配布が禁じられているため転載せず公式ページへ案内します。無断スクレイピングはしません。'),
-    officialCards(), sourceCards());
+    officialCards(), sourceCards(), relatedCards());
   root.replaceChildren(page);
 }
 
@@ -872,6 +895,139 @@ function renderForecast(): void {
 }
 
 
+// ---- 都道府県比較・イベント経済分析（2026-12-22追加） ----
+function renderCompare(): void {
+  const page = el('section', '');
+  page.append(el('h1', '', '都道府県比較（公表値）'), notice(),
+    el('p', '', '2つの都道府県を選び、収録中の年次指標すべてについて、両県とも公表値がある最新の期間で並べて比較します。差と倍率は公表値からの算出（参考）です。指標ごとに最新期間が異なるため、期間欄を必ず確認してください。率（%）の指標では差をポイントで表示し、倍率は表示しません。'));
+  const status = el('p', 'meta', '実データを読み込んでいます…');
+  page.append(status);
+  root.replaceChildren(page);
+  loadData().then((data) => {
+    status.remove();
+    const mkSelect = (label: string, initial: string) => {
+      const sel = el('select', 'input inline-input');
+      sel.setAttribute('aria-label', label);
+      PREFECTURES.forEach((pref, i) => { const o = el('option', '', pref); o.value = String(i + 1); sel.append(o); });
+      sel.value = initial;
+      return sel;
+    };
+    const selA = mkSelect('比較する都道府県A', '13'); // 東京都
+    const selB = mkSelect('比較する都道府県B', '27'); // 大阪府
+    const controls = el('div', 'card'); const row = el('div', 'row');
+    row.append(el('label', '', '都道府県A：'), selA, el('label', '', '都道府県B：'), selB);
+    controls.append(row);
+    const wrap = el('div', '');
+    page.append(controls, wrap);
+    const draw = () => {
+      wrap.replaceChildren();
+      const aIdx = Number(selA.value); const bIdx = Number(selB.value);
+      const aName = data.regions[aIdx] ?? ''; const bName = data.regions[bIdx] ?? '';
+      if (aIdx === bIdx) { wrap.append(el('p', '', '同じ都道府県が選ばれています。異なる2県を選んでください。')); return; }
+      const rows = data.annual.map((ind) => {
+        let found: { time: string; a: number; b: number } | null = null;
+        for (let i = ind.times.length - 1; i >= 0; i -= 1) {
+          const a = ind.series[String(aIdx)]?.[i]; const b = ind.series[String(bIdx)]?.[i];
+          if (a !== null && a !== undefined && b !== null && b !== undefined) { found = { time: ind.times[i] ?? '', a, b }; break; }
+        }
+        return { ind, found };
+      });
+      const usable = rows.filter((r) => r.found);
+      wrap.append(el('h2', '', `${aName} と ${bName} の比較（比較可能な指標 ${usable.length}件／全${rows.length}件）`));
+      const table = el('table', 'data-table');
+      const head = el('tr', '');
+      for (const label of ['指標', '期間', `${aName}`, `${bName}`, '差（A−B・算出）', '倍率 A/B（算出）']) head.append(el('th', '', label));
+      table.append(head);
+      for (const { ind, found } of rows) {
+        const tr = el('tr', '');
+        if (!found) {
+          tr.append(el('td', '', `${ind.name}（${ind.unit}）`), el('td', '', '—'),
+            el('td', '', '未取得'), el('td', '', '未取得'), el('td', '', '分析不能'), el('td', '', '分析不能'));
+        } else {
+          const isRate = ind.unit.includes('%') || ind.unit.includes('％');
+          tr.append(el('td', '', `${ind.name}（${ind.unit}）`), el('td', '', found.time),
+            el('td', '', fmt(found.a)), el('td', '', fmt(found.b)),
+            el('td', '', `${fmt(Math.round((found.a - found.b) * 100) / 100)}${isRate ? 'ポイント' : ''}`),
+            el('td', '', isRate || found.b === 0 ? '—' : `${(found.a / found.b).toFixed(2)}倍`));
+        }
+        table.append(tr);
+      }
+      const scroll = el('div', 'table-scroll'); scroll.append(table);
+      const csvBtn = el('button', 'button secondary', '比較表を出典付きCSVで保存');
+      csvBtn.addEventListener('click', () => {
+        const csvRows: string[][] = [
+          ['比較', `${aName} と ${bName}`], ['出典', data.meta.source], ['取得日', data.meta.fetchedAt],
+          ['利用条件', data.meta.license],
+          ['注記', '各指標で両県とも公表値がある最新の期間を使用。差・倍率は公表値からの算出（参考）。'],
+          [], ['指標', '単位', '原統計', '期間', aName, bName, '差（A-B・算出）', '倍率A/B（算出）'],
+        ];
+        for (const { ind, found } of rows) {
+          if (!found) { csvRows.push([ind.name, ind.unit, ind.stat, '', '未取得', '未取得', '分析不能', '分析不能']); continue; }
+          const isRate = ind.unit.includes('%') || ind.unit.includes('％');
+          csvRows.push([ind.name, ind.unit, ind.stat, found.time, String(found.a), String(found.b),
+            String(Math.round((found.a - found.b) * 100) / 100),
+            isRate || found.b === 0 ? '—' : (found.a / found.b).toFixed(2)]);
+        }
+        downloadCsv(`tourism-compare-${aName}-${bName}.csv`, csvRows);
+      });
+      wrap.append(scroll, el('p', 'meta', `出典：${data.meta.source}／取得日：${data.meta.fetchedAt}／区分：公表値と、その算出（差・倍率）。人口規模の違いを調整していないため、規模の大小と観光の強さは分けて読んでください。`), csvBtn);
+    };
+    selA.addEventListener('change', draw);
+    selB.addEventListener('change', draw);
+    draw();
+  }).catch(() => { status.textContent = '実データの読み込みに失敗しました（未取得）。'; });
+}
+
+function renderEvent(): void {
+  const page = el('section', '');
+  page.append(el('h1', '', 'イベント経済分析（前提入力型・試算）'), notice(),
+    el('p', '', 'イベントの直接支出は、来場者数と1人当たり支出という前提がなければ算出できません。このページでは前提を入力した場合だけ単純な掛け算で試算し、前提は利用者の入力値として明示します。産業連関表などの根拠なしに経済波及効果（二次波及・雇用誘発）を推計することは分析不能として表示し、数値を生成しません。観光庁が公表する経済波及効果は公式ページで確認してください。'));
+  const card = el('div', 'card');
+  const mkInput = (label: string, placeholder: string) => {
+    const wrapEl = el('div', 'row');
+    const input = el('input', 'input inline-input');
+    input.type = 'number'; input.min = '0'; input.placeholder = placeholder;
+    input.setAttribute('aria-label', label);
+    wrapEl.append(el('label', '', label), input);
+    card.append(wrapEl);
+    return input;
+  };
+  const attendees = mkInput('来場者数（人・前提入力）', '未入力');
+  const spend = mkInput('1人当たり支出（円・前提入力）', '未入力');
+  const lodgingShare = mkInput('うち宿泊する割合（%・前提入力）', '未入力');
+  const nights = mkInput('平均宿泊数（泊・前提入力）', '未入力');
+  const result = el('div', '');
+  const draw = () => {
+    result.replaceChildren();
+    const n = Number(attendees.value); const s = Number(spend.value);
+    if (!attendees.value || !spend.value || !(n >= 0) || !(s >= 0)) {
+      result.append(el('p', '', '来場者数と1人当たり支出が未入力のため、直接支出は分析不能です。前提を入力すると試算します（このサイトが前提値を推測することはありません）。'));
+    } else {
+      const direct = n * s;
+      const grid = el('div', 'card-grid');
+      const addCard = (value: string, label: string) => {
+        const c = el('article', 'card stat-card');
+        c.append(el('p', 'stat-value', value), el('p', 'stat-label', label)); grid.append(c);
+      };
+      addCard(`${fmt(direct)}円`, `直接支出の試算（来場者数 ${fmt(n)}人 × 1人当たり ${fmt(s)}円。前提は利用者入力・推計）`);
+      addCard(`${fmt(Math.round(direct * 0.8))}〜${fmt(Math.round(direct * 1.2))}円`, '感度：来場者数が前提の±20%だった場合の直接支出の幅（試算）');
+      const share = Number(lodgingShare.value); const stay = Number(nights.value);
+      if (lodgingShare.value && nights.value && share >= 0 && share <= 100 && stay >= 0) {
+        addCard(`約${fmt(Math.round(n * (share / 100) * stay))}人泊`, `宿泊需要の試算（来場者数 × 宿泊割合 ${share}% × 平均 ${stay}泊。前提は利用者入力・推計）`);
+      } else {
+        addCard('分析不能', '宿泊需要の試算（宿泊割合と平均宿泊数が未入力）');
+      }
+      result.append(grid);
+    }
+    result.append(el('p', 'meta', '経済波及効果（二次波及・付加価値誘発・雇用誘発）：分析不能。算出には地域産業連関表と支出内訳（宿泊・飲食・交通・物販の区分、地域内調達率）が必要で、本サイトはその根拠データを持っていません。観光庁「経済波及効果」の公式公表（データソースページにリンク）を確認してください。直接支出をそのまま地域の利益や地域内に残る金額とみなさないでください。'));
+  };
+  for (const input of [attendees, spend, lodgingShare, nights]) input.addEventListener('input', draw);
+  draw();
+  page.append(card, result);
+  root.replaceChildren(page);
+}
+
+
 function route(): void {
   const hash = location.hash;
   if (hash.startsWith('#/data')) {
@@ -902,6 +1058,8 @@ function route(): void {
   else if (hash.startsWith('#/index')) renderIndex();
   else if (hash.startsWith('#/map')) renderMap();
   else if (hash.startsWith('#/forecast')) renderForecast();
+  else if (hash.startsWith('#/compare')) renderCompare();
+  else if (hash.startsWith('#/event')) renderEvent();
   else if (hash.startsWith('#/regions')) renderRegions();
   else if (hash.startsWith('#/bookmarks')) renderBookmarks();
   else if (hash.startsWith('#/ai')) renderAi();
