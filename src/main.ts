@@ -115,6 +115,9 @@ app.innerHTML = `
         <a href="#/map">全国マップ</a>
         <a href="#/forecast">需要見通し</a>
         <a href="#/compare">都道府県比較</a>
+        <a href="#/distribution">分布・集中度</a>
+        <a href="#/foreign-share">外国人宿泊比率</a>
+        <a href="#/catalog">収録状況</a>
         <a href="#/event">イベント経済分析</a>
         <a href="#/regions">地域別</a>
         <a href="#/bookmarks">ブックマーク</a>
@@ -456,6 +459,9 @@ function renderHome(): void {
     ['全国観光経済マップ', '都道府県タイルマップで指標の分布を見る', '#/map'],
     ['需要見通し（参考推計）', '月次宿泊需要の前年同月比・季節性と単純推計（保証値ではありません）', '#/forecast'],
     ['都道府県比較', '2つの都道府県を全指標で並べて比較（公表値・出典付きCSV）', '#/compare'],
+    ['分布・集中度分析', '指標ごとに都道府県分布（中央値・四分位）と上位集中度を算出（参考）', '#/distribution'],
+    ['外国人宿泊比率', '延べ宿泊者数に占める外国人の割合を都道府県別に算出（人泊ベース）', '#/foreign-share'],
+    ['収録状況・鮮度', '全指標の収録期間・最新期間・都道府県カバー数・暫定数を確認', '#/catalog'],
     ['イベント経済分析', '来場者数と1人当たり支出の前提を入力して直接支出を試算（波及効果は根拠なしでは分析不能）', '#/event'],
     ['ブックマーク', '地域・指標を保存（このブラウザ内）', '#/bookmarks'],
     ['AI観光経済相談', '分析の確認項目の整理補助', '#/ai'],
@@ -1028,6 +1034,250 @@ function renderEvent(): void {
 }
 
 
+// ---- 分布・集中度／外国人宿泊比率／収録状況（2026-12-23追加） ----
+// いずれも組み込み済みの公表統計からの算出（参考）であり、新規の外部取得はない。
+function percentile(sorted: number[], q: number): number | null {
+  if (!sorted.length) return null;
+  const pos = (sorted.length - 1) * q;
+  const base = Math.floor(pos);
+  const rest = pos - base;
+  const next = sorted[base + 1];
+  return next === undefined ? (sorted[base] as number) : (sorted[base] as number) + rest * (next - (sorted[base] as number));
+}
+
+function renderDistribution(): void {
+  const page = el('section', '');
+  page.append(el('h1', '', '分布・集中度分析（算出・参考）'), notice(),
+    el('p', '', '年次指標と期間を選ぶと、47都道府県の公表値の分布（中央値・四分位・最大／最小）と、上位都道府県への集中度を算出します。集中度の分母は47都道府県の公表値の合計であり、全国値とは丸めや未配分等で一致しない場合があります。率（%）の指標や負の値を含む指標では、シェアと集中度は分析不能として表示しません。'));
+  const status = el('p', 'meta', '実データを読み込んでいます…');
+  page.append(status);
+  root.replaceChildren(page);
+  loadData().then((data) => {
+    status.remove();
+    const indSelect = el('select', 'input');
+    indSelect.setAttribute('aria-label', '分布を見る指標');
+    for (const ind of data.annual) { const o = el('option', '', `${ind.name}（${ind.unit}／${ind.group}）`); o.value = ind.code; indSelect.append(o); }
+    indSelect.value = '1003010201000010000';
+    const periodSelect = el('select', 'input inline-input');
+    periodSelect.setAttribute('aria-label', '分布の対象期間');
+    const controls = el('div', 'card');
+    const row1 = el('div', 'row'); row1.append(indSelect);
+    const row2 = el('div', 'row'); row2.append(el('label', '', '対象期間：'), periodSelect);
+    controls.append(row1, row2);
+    const wrap = el('div', '');
+    page.append(controls, wrap);
+    const current = (): Indicator => data.annual.find((ind) => ind.code === indSelect.value) ?? (data.annual[0] as Indicator);
+    const rebuildPeriods = () => {
+      const ind = current();
+      periodSelect.replaceChildren(...[...ind.times].reverse().map((t) => { const o = el('option', '', t); o.value = t; return o; }));
+    };
+    const draw = () => {
+      wrap.replaceChildren();
+      const ind = current(); const time = periodSelect.value;
+      const vals = PREFECTURES.map((pref, i) => ({ pref, value: valueAt(ind, i + 1, time) }))
+        .filter((v): v is { pref: string; value: number } => v.value !== null)
+        .sort((a, b) => b.value - a.value);
+      if (vals.length < 2) { wrap.append(el('p', '', '公表値のある都道府県が不足しているため分析不能です。')); return; }
+      const sortedAsc = vals.map((v) => v.value).sort((a, b) => a - b);
+      const median = percentile(sortedAsc, 0.5);
+      const q1 = percentile(sortedAsc, 0.25);
+      const q3 = percentile(sortedAsc, 0.75);
+      const max = vals[0] as { pref: string; value: number };
+      const min = vals[vals.length - 1] as { pref: string; value: number };
+      const isRate = ind.unit.includes('%') || ind.unit.includes('％');
+      const canShare = !isRate && vals.every((v) => v.value >= 0);
+      const sum = vals.reduce((a, v) => a + v.value, 0);
+      const topShare = (n: number) => canShare && sum > 0
+        ? `${((vals.slice(0, n).reduce((a, v) => a + v.value, 0) / sum) * 100).toFixed(1)}%` : '分析不能';
+      const hhi = canShare && sum > 0
+        ? Math.round(vals.reduce((a, v) => a + ((v.value / sum) * 100) ** 2, 0)) : null;
+      const cards = el('div', 'card-grid');
+      const addCard = (value: string, label: string) => {
+        const c = el('article', 'card stat-card');
+        c.append(el('p', 'stat-value', value), el('p', 'stat-label', label)); cards.append(c);
+      };
+      addCard(`${vals.length}県`, `公表値のある都道府県数（${time}・全47都道府県中）`);
+      addCard(median === null ? '分析不能' : `${fmt(Math.round(median * 100) / 100)}${ind.unit}`, '中央値（算出）');
+      addCard(q1 === null || q3 === null ? '分析不能' : `${fmt(Math.round(q1 * 100) / 100)}〜${fmt(Math.round(q3 * 100) / 100)}${ind.unit}`, '第1四分位〜第3四分位（算出）');
+      addCard(min.value > 0 ? `${(max.value / min.value).toFixed(1)}倍` : '分析不能', `最大（${max.pref} ${fmt(max.value)}${ind.unit}）／最小（${min.pref} ${fmt(min.value)}${ind.unit}）の倍率（算出）`);
+      addCard(topShare(5), '上位5都道府県のシェア（分母は47都道府県合計・算出）');
+      addCard(topShare(10), '上位10都道府県のシェア（同上・算出）');
+      addCard(hhi === null ? '分析不能' : fmt(hhi), '集中度HHI（各県シェア%の二乗和、理論上0〜10,000。公式の判定基準ではありません）');
+      wrap.append(el('h2', '', `${ind.name}（${time}）の分布`), cards);
+      const table = el('table', 'data-table');
+      const head = el('tr', '');
+      for (const label of ['順位', '都道府県', `値（${ind.unit}）`, '47都道府県合計に占めるシェア（算出）']) head.append(el('th', '', label));
+      table.append(head);
+      vals.forEach((v, rank) => {
+        const tr = el('tr', '');
+        tr.append(el('td', '', String(rank + 1)), el('td', '', v.pref), el('td', '', fmt(v.value)),
+          el('td', '', canShare && sum > 0 ? `${((v.value / sum) * 100).toFixed(2)}%` : '分析不能'));
+        table.append(tr);
+      });
+      const scroll = el('div', 'table-scroll'); scroll.append(table);
+      const csvBtn = el('button', 'button secondary', '分布表を出典付きCSVで保存');
+      csvBtn.addEventListener('click', () => {
+        const rows: string[][] = [
+          ['指標', ind.name], ['単位', ind.unit], ['対象期間', time], ['原統計', ind.stat],
+          ['出典', data.meta.source], ['取得日', data.meta.fetchedAt], ['利用条件', data.meta.license],
+          ['注記', '中央値・四分位・シェア・HHIは公表値からの算出（参考）。シェアの分母は47都道府県の公表値合計で、全国値とは一致しない場合がある。率の指標ではシェアは分析不能。'],
+          [], ['順位', '都道府県', `値（${ind.unit}）`, 'シェア（算出）'],
+          ...vals.map((v, rank) => [String(rank + 1), v.pref, String(v.value),
+            canShare && sum > 0 ? `${((v.value / sum) * 100).toFixed(2)}%` : '分析不能']),
+        ];
+        downloadCsv(`tourism-distribution-${time}.csv`, rows);
+      });
+      wrap.append(scroll, el('p', 'meta', `出典：${data.meta.source}（原統計：${ind.stat}）／取得日：${data.meta.fetchedAt}／区分：公表値と、その算出（分布・集中度）。集中度が高いこと自体は良し悪しを表しません。`), csvBtn, sourceBox(data, ind));
+    };
+    indSelect.addEventListener('change', () => { rebuildPeriods(); draw(); });
+    periodSelect.addEventListener('change', draw);
+    rebuildPeriods(); draw();
+  }).catch(() => { status.textContent = '実データの読み込みに失敗しました（未取得）。'; });
+}
+
+function renderForeignShare(): void {
+  const page = el('section', '');
+  page.append(el('h1', '', '外国人宿泊比率（算出・参考）'), notice(),
+    el('p', '', '延べ宿泊者数（総数）に占める延べ宿泊者数（外国人）の割合を、同じ年の公表値から都道府県別に算出します。人泊ベースの割合であり、宿泊した人数の割合や観光消費額の割合ではありません。前年との差はポイントで表示します。'));
+  const status = el('p', 'meta', '実データを読み込んでいます…');
+  page.append(status);
+  root.replaceChildren(page);
+  loadData().then((data) => {
+    status.remove();
+    const total = data.annual.find((ind) => ind.code === '1003010201000010000');
+    const foreign = data.annual.find((ind) => ind.code === '1003010201000110000');
+    if (!total || !foreign) { page.append(el('p', '', '構成指標が未取得のため分析不能です。')); return; }
+    const years = total.times.filter((t) => foreign.times.includes(t)).reverse();
+    const yearSelect = el('select', 'input inline-input');
+    yearSelect.setAttribute('aria-label', '外国人宿泊比率の対象年');
+    for (const y of years) { const o = el('option', '', y); o.value = y; yearSelect.append(o); }
+    const controls = el('div', 'card'); const row = el('div', 'row');
+    row.append(el('label', '', '対象年：'), yearSelect); controls.append(row);
+    const wrap = el('div', '');
+    page.append(controls, wrap);
+    const ratio = (regionIdx: number, time: string): number | null => {
+      const t = valueAt(total, regionIdx, time);
+      const f = valueAt(foreign, regionIdx, time);
+      if (t === null || f === null || t <= 0) return null;
+      return (f / t) * 100;
+    };
+    const draw = () => {
+      wrap.replaceChildren();
+      const year = yearSelect.value;
+      const yearIdx = years.indexOf(year);
+      const prevYear = years[yearIdx + 1] ?? '';
+      const national = ratio(0, year);
+      const rows = PREFECTURES.map((pref, i) => {
+        const r = ratio(i + 1, year);
+        const prev = prevYear ? ratio(i + 1, prevYear) : null;
+        return { pref, ratio: r, diff: r !== null && prev !== null ? r - prev : null,
+          totalVal: valueAt(total, i + 1, year), foreignVal: valueAt(foreign, i + 1, year) };
+      }).sort((a, b) => (b.ratio ?? -Infinity) - (a.ratio ?? -Infinity));
+      wrap.append(el('h2', '', `外国人宿泊比率ランキング（${year}・算出値）`),
+        el('p', 'meta', national === null ? '全国の比率は未取得のため分析不能です。'
+          : `全国：${national.toFixed(1)}%（延べ宿泊者数 総数 ${fmt(valueAt(total, 0, year))}人泊、うち外国人 ${fmt(valueAt(foreign, 0, year))}人泊、公表値からの算出）`));
+      const table = el('table', 'data-table');
+      const head = el('tr', '');
+      for (const label of ['順位', '都道府県', '外国人宿泊比率（算出）', prevYear ? `前年差（${prevYear}比・ポイント）` : '前年差', '延べ宿泊者数・総数（人泊）', 'うち外国人（人泊）']) head.append(el('th', '', label));
+      table.append(head);
+      rows.forEach((r, rank) => {
+        const tr = el('tr', '');
+        tr.append(el('td', '', r.ratio === null ? '—' : String(rank + 1)), el('td', '', r.pref),
+          el('td', '', r.ratio === null ? '分析不能' : `${r.ratio.toFixed(1)}%`),
+          el('td', '', r.diff === null ? '—' : `${r.diff >= 0 ? '+' : ''}${r.diff.toFixed(1)}`),
+          el('td', '', fmt(r.totalVal)), el('td', '', fmt(r.foreignVal)));
+        table.append(tr);
+      });
+      const scroll = el('div', 'table-scroll'); scroll.append(table);
+      const csvBtn = el('button', 'button secondary', '比率表を出典付きCSVで保存');
+      csvBtn.addEventListener('click', () => {
+        const csvRows: string[][] = [
+          ['指標', '外国人宿泊比率（延べ宿泊者数・外国人 ÷ 同・総数）'], ['対象年', year],
+          ['出典', data.meta.source], ['取得日', data.meta.fetchedAt], ['利用条件', data.meta.license],
+          ['注記', '人泊ベースの算出（参考）。人数や観光消費額の割合ではない。'],
+          [], ['順位', '都道府県', '外国人宿泊比率%（算出）', '前年差ポイント（算出）', '総数（人泊）', '外国人（人泊）'],
+          ...rows.map((r, rank) => [r.ratio === null ? '—' : String(rank + 1), r.pref,
+            r.ratio === null ? '分析不能' : r.ratio.toFixed(2),
+            r.diff === null ? '—' : r.diff.toFixed(2),
+            r.totalVal === null ? '未取得' : String(r.totalVal),
+            r.foreignVal === null ? '未取得' : String(r.foreignVal)]),
+        ];
+        downloadCsv(`tourism-foreign-share-${year}.csv`, csvRows);
+      });
+      wrap.append(scroll, el('p', 'meta', `出典：${data.meta.source}（原統計：宿泊旅行統計調査）／取得日：${data.meta.fetchedAt}／区分：公表値からの算出（参考）。比率の高さは外国人需要の規模そのものではないため、総数・外国人数の実数と合わせて読んでください。`), csvBtn, sourceBox(data, total));
+    };
+    yearSelect.addEventListener('change', draw);
+    draw();
+  }).catch(() => { status.textContent = '実データの読み込みに失敗しました（未取得）。'; });
+}
+
+function renderCatalog(): void {
+  const page = el('section', '');
+  page.append(el('h1', '', '収録状況・データ鮮度'), notice(),
+    el('p', '', '収録中の全指標について、収録期間・最新期間・最新期間に公表値のある都道府県数・暫定の地域数を表示します。指標によって最新期間が大きく異なるため、分析の前に鮮度を確認してください。古い指標は原統計の公表が止まっている場合があり、最新値として扱わないでください。'));
+  const status = el('p', 'meta', '実データを読み込んでいます…');
+  page.append(status);
+  root.replaceChildren(page);
+  loadData().then((data) => {
+    status.remove();
+    const search = el('input', 'input');
+    search.placeholder = '指標名・分野・原統計で検索';
+    search.setAttribute('aria-label', '収録指標を検索');
+    const summary = el('p', 'meta');
+    const wrap = el('div', '');
+    page.append(search, summary, wrap);
+    const all = [...data.annual.map((ind) => ({ ind, cycle: '年次' })),
+      ...data.monthly.map((ind) => ({ ind, cycle: '月次' }))];
+    const coverage = (ind: Indicator) => {
+      const lastIdx = ind.times.length - 1;
+      let prefCount = 0; let provisionalCount = 0;
+      for (let i = 1; i <= 47; i += 1) {
+        const v = ind.series[String(i)]?.[lastIdx];
+        if (v !== null && v !== undefined) prefCount += 1;
+        if (isProvisional(ind, i, lastIdx)) provisionalCount += 1;
+      }
+      const national = ind.series['0']?.[lastIdx];
+      return { last: ind.times[lastIdx] ?? '未確認', prefCount, provisionalCount,
+        national: national !== null && national !== undefined };
+    };
+    const draw = () => {
+      wrap.replaceChildren();
+      const kw = search.value.trim();
+      const rows = all.filter(({ ind }) => !kw || ind.name.includes(kw) || ind.group.includes(kw) || ind.stat.includes(kw));
+      summary.textContent = `全${all.length}指標（年次${data.annual.length}・月次${data.monthly.length}）中 ${rows.length}指標を表示／全データ${data.meta.totalRecords.toLocaleString('ja-JP')}件／取得日 ${data.meta.fetchedAt}／出典 ${data.meta.source}`;
+      if (!rows.length) { wrap.append(el('p', '', '該当する指標がありません（未取得）。')); return; }
+      const table = el('table', 'data-table');
+      const head = el('tr', '');
+      for (const label of ['指標', '分野', '周期', '単位', '原統計', '収録期間', '最新期間', '最新期間の都道府県カバー', '全国値', '暫定の地域数']) head.append(el('th', '', label));
+      table.append(head);
+      for (const { ind, cycle } of rows) {
+        const c = coverage(ind);
+        const tr = el('tr', '');
+        tr.append(el('td', '', ind.name), el('td', '', ind.group), el('td', '', cycle), el('td', '', ind.unit),
+          el('td', '', ind.stat), el('td', '', `${ind.times[0] ?? ''}〜${c.last}`), el('td', '', c.last),
+          el('td', '', `${c.prefCount}／47`), el('td', '', c.national ? 'あり' : '未取得'),
+          el('td', '', String(c.provisionalCount)));
+        table.append(tr);
+      }
+      const scroll = el('div', 'table-scroll'); scroll.append(table);
+      const csvBtn = el('button', 'button secondary', '収録状況を出典付きCSVで保存');
+      csvBtn.addEventListener('click', () => {
+        const csvRows: string[][] = [
+          ['出典', data.meta.source], ['取得日', data.meta.fetchedAt], ['利用条件', data.meta.license],
+          [], ['指標', '分野', '周期', '単位', '原統計', '収録開始', '最新期間', '最新期間の都道府県カバー数', '全国値', '暫定の地域数'],
+          ...rows.map(({ ind, cycle }) => { const c = coverage(ind); return [ind.name, ind.group, cycle, ind.unit, ind.stat,
+            ind.times[0] ?? '', c.last, String(c.prefCount), c.national ? 'あり' : '未取得', String(c.provisionalCount)]; }),
+        ];
+        downloadCsv('tourism-catalog.csv', csvRows);
+      });
+      wrap.append(scroll, csvBtn);
+    };
+    search.addEventListener('input', draw);
+    draw();
+  }).catch(() => { status.textContent = '実データの読み込みに失敗しました（未取得）。'; });
+}
+
+
 function route(): void {
   const hash = location.hash;
   if (hash.startsWith('#/data')) {
@@ -1059,6 +1309,9 @@ function route(): void {
   else if (hash.startsWith('#/map')) renderMap();
   else if (hash.startsWith('#/forecast')) renderForecast();
   else if (hash.startsWith('#/compare')) renderCompare();
+  else if (hash.startsWith('#/distribution')) renderDistribution();
+  else if (hash.startsWith('#/foreign-share')) renderForeignShare();
+  else if (hash.startsWith('#/catalog')) renderCatalog();
   else if (hash.startsWith('#/event')) renderEvent();
   else if (hash.startsWith('#/regions')) renderRegions();
   else if (hash.startsWith('#/bookmarks')) renderBookmarks();
