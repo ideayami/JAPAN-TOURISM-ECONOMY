@@ -64,3 +64,18 @@ test('都道府県比較・イベント分析・関連連携がある', () => {
   assert.match(main, /japan-travel-map-eny\.pages\.dev/);
   assert.match(main, /japan-future-lab\.pages\.dev/);
 });
+
+test('分布・集中度／外国人比率／収録状況がある', () => {
+  assert.match(main, /分布・集中度分析（算出・参考）/);
+  assert.match(main, /集中度HHI/);
+  assert.match(main, /外国人宿泊比率（算出・参考）/);
+  assert.match(main, /人泊ベース/);
+  assert.match(main, /収録状況・データ鮮度/);
+  assert.match(main, /都道府県カバー/);
+  // 外国人比率の算出材料（総数・外国人の同一年）が実データにある
+  const total = data.annual.find((ind) => ind.code === '1003010201000010000');
+  const foreign = data.annual.find((ind) => ind.code === '1003010201000110000');
+  assert.ok(total && foreign);
+  const common = total.times.filter((t) => foreign.times.includes(t));
+  assert.ok(common.length >= 10);
+});
